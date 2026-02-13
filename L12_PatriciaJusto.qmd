@@ -1,0 +1,222 @@
+---
+title: "Laboratorio 12"
+subtitle: "UD Procesamiento y visualización de datos en R"
+author: "Patricia Stephany Justo Berrueta"
+date: "11/27/2025"
+title-block-banner: true
+format: 
+    html:
+        toc: true
+        toc-depth: 2
+        toc_float: true
+        collapsed: true
+        smooth-scroll: true
+        theme: flatly
+        df_print: paged
+        code_folding: show
+        toc-location: left
+        highlight-style: vim-dark
+        fig-align: "center"
+        css: style.css
+---
+
+# Ejercicio 1
+**Para este laboratorio usted se valdrá de las mallas de datos que trabajó en su anterior laboratorio**
+
+Primero vamos a activar las paqueterías a utilizar
+
+```{r}
+#| label: Librerías de la sesión
+#| warning: false
+library(here)
+library(tidyverse)
+library(janitor)
+library(readxl)
+library(kableExtra)
+library(RColorBrewer)
+library(foreign)
+library(ggTimeSeries)
+library(data.table)
+library(plotly)
+library(gganimate)
+```
+
+Y vamos a importar las mallas de datos que vamos a utilizar.  
+En el caso de la malla de covid, usaremos una versión semi extendida proveniente de la sesión anterior en la cual la información no esta agrupada por clave de estado y municipio sino que se mantiene desglosada a nivel de paciente. La importamos con la función **readRDS** y le asignamos el nombre **covid_final_extend**
+
+```{r}
+covid_final_extend <- readRDS("../Data/covid_final_extend.rds")
+```
+
+Tambien vamos a importar la malla de Zonas metropolitanas que obtuvimos de la sesión anterior, esa si la utilizaremos como se obtuvo de manera previa, de igual manera usamos la función **readRDS** y la malla la nombramos **metro_final**
+
+```{r}
+metro_final <- 
+    readRDS("../Data/metro_final.rds")
+```
+
+Ahora vamos a generar una sola malla (unir) con las dos mallas anteriores porque nos interesa que a la información individual de cada paciente se le entrecruce la información relacionada las zonas metropolitanas del país. Para esto utilizaremos como malla X la malla **covid_final_extend** y como malla Y la malla **metro_final**  
+Para unir las mallas usamos la función **full_join**, indicamos las mallas a unir y también indicamos con **by = c()** el nombre de las variables identificadoras que en el caso de la malla X la variable se llama **cve_edomun** y en la malla Y es **cve_mun**
+
+```{r}
+#| label: malla metro covid
+covid_metro <- 
+    full_join(covid_final_extend, metro_final, by = c("cve_edomun" = "cve_mun")) %>% 
+    print()
+```
+
+Y la exportamos por si es necesario ocuparla en otro ejercicio; la guardamos con el nombre **covid_metro** usando la función **saveRDS**
+
+```{r}
+saveRDS(covid_metro, "../Output/covid_metro.rds")
+```
+
+
+# Ejercicio 2
+**Genere un heatmap que muestre la evolución de las defunciones diarias en la Zona Metropolitana del Valle de México**
+
+Como el ejercicio pide información solo relacionada a la Zona Metropolitana del Valle de México iniciamos indicando la malla que acabamos de generar que es **covid_metro** y usamos la variable **nom_zm**  donde vienen los nombres de las zonas metropolitanas, usamos la función **filter()** para mantener aquellas que pertenecen a la zona metropolitana del valle de México que en esta malla esta indicada como **"Ciudad de México"**.  
+Como el ejercicio será relacionado a la evolución de defunciones, aprovechamos para eliminar cualquier posible NA que se encuentre en dicha variable por lo que agregamos **filter(!is.na(fecha_def))** para indicar que se mantenga todo aquello que NO sea NA en la variable de fecha de defunción.  
+El resultado lo guardamos en la malla **covid_zmvm**
+
+```{r}
+covid_zmvm <- 
+    covid_metro %>% 
+    filter(nom_zm == "Ciudad de México") %>% 
+    filter(!is.na(fecha_def)) %>% 
+    print()
+```
+
+Ahora como las defunciones deben mostrarse por día, las filas se agruparán por fecha de defunción. Indicamos la malla que acabamos de guardar que es **covid_zmvm**, utilizamos la función **group_by()** sobre la variable de fecha de defunción y con **summarise** indicamos que haga un conteo del número de defunciones que se estan agrupando por la misma fecha con **n=()** y que lo coloque dentro de la variable **def_dia**. El resultado de este proceso lo guardamos como **covid_zmvm_dia**
+
+```{r}
+covid_zmvm_dia <- 
+    covid_zmvm %>%
+    group_by(fecha_def) %>% 
+    summarise(def_dia= n()) %>% 
+    print()
+```
+
+Podemos ver que se mantuvieron solo 365 filas, lo que corresponde a los días de un año, en este caso los correspondientes al año 2021.  
+
+
+Ahora realizamos el heat map. Indicamos que usaremos los datos de **covid_zmvm_dia** y a continuación usamos **ggplot_calendar_heatmap("fecha_def", "def_dia")** donde la variable **fecha_def** es la variable de fecha que indica la temporalidad de las defunciones y la variable **def_dia** es la variable que da el conteo o el valor cuantitativo relacionado a la variable de fecha (número de defunciones).  
+Con **labs()** agregamos el títutlo y subtitulo del heatmap y con x= NULL y= NULL indicamos que no se muestren leyendas de eje x o y.  
+Con **scale_fill_continuous(low = "blue", high = "red")** indicamos que el color del heatmap sea rojo en los valores más altos y azul en los más bajos y con **name=** colocamos el nombre que muestra la acotación del gradiente de color; usamos el tema **theme_minimal()**. Por último como **theme()** se agregan algunos aspectos de estilo como el centrado del títutlo, posición de la acotación, entre otros.
+
+```{r}
+covid_zmvm_dia %>%
+  ggplot_calendar_heatmap("fecha_def", "def_dia") +
+  labs(
+    title = "Defunciones por COVID-19 por día",
+    subtitle = "Zona metropolitana del valle de México, 2021",
+    x = NULL,
+    y = NULL
+  ) +
+  scale_fill_continuous(low = "blue", high = "red", name = "Defunciones por día (n)") +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    legend.position = "bottom",
+    legend.title = element_text(),
+    axis.ticks = element_blank(),
+    strip.background = element_blank(),
+    panel.border = element_blank(),
+    panel.background = element_blank(),
+    panel.grid = element_line()
+  )
+```
+
+En el heatmap se puede observar que las semanas finales de enero y las primeras de febrero fueron las semanas con mayor número de defunciones por día y después en el mes de agosto se observa nuevamente un repunte.
+
+# Ejercicio 3
+**Genere un gráfico usando el paquete plotly, comente la información que revela su gráfico**
+
+Usamos la función **plot_ly()** y con **data=** indicamos la malla que usaremos que es **covid_zmvm_dia**, después indicamos que en el eje x usaremos la variable **fecha_def** y en el eje Y usaremos la variable con la n de defunciones diarias que es **def_dia**, indicamos que el tipo de gráfico con **type = "scatter"** que ayuda a generar un gráfico de puntos y líneas y con **mode = "lines"** indicamos que se unan los puntos mediante líneas.  
+Por último con **layout()** agregamos el nombre de los ejes X y Y y el título del gráfico.
+Para el eje X aparte del título usamos **dtick = "M2"** para indicar que el eje se muestre cada dos meses y con **tickformat = "%b"** indicamos que solo se muestre la leyenda del mes sin incluir año porque ya todo el gráfico es exclusivo del 2021.
+
+```{r}
+plot_ly(
+  data = covid_zmvm_dia,
+  x = ~fecha_def,
+  y = ~def_dia,
+  type = "scatter",
+  mode = "lines"
+) %>% 
+  layout(
+    title = "Defunciones por COVID 19 por día en la ZMVM, año 2021",
+    xaxis = list(title = "Fecha de defunción",
+                dtick = "M2",
+                tickformat = "%b"),
+    yaxis = list(title = "Número de defunciones")
+  )
+```
+
+
+# Ejercicio 4
+**Genere un gráfico animado, comente la información que revela su gráfico**
+
+Primero vamos a generar una variable para grupos etarios para que la información que mostremos en el gráfico se pueda desglosar por grupos de edad.  
+Indicamos la malla de datos que es **covid_zmvm** y con **mutate()** indicamos la generación de la nueva variable que será **grupo_edad** la cual tomará los valores a partir de la función **case_when**, por ejemplo si de la variable **edad** un dado registro es **<=** de 17 años entonces **(~)** su categoría de grupo etario será **0-17** y asi sucesivamente; con **TRUE ~ NA_character_** indicamos que aquello que no entre en ninguno de los grupos sea tomado como NA.
+
+```{r}
+covid_zmvm <- 
+    covid_zmvm %>%
+  mutate(
+    grupo_edad = case_when(
+      edad <= 17 ~ "0-17",
+      edad <= 29 ~ "18-29",
+      edad <= 39 ~ "30-39",
+      edad <= 49 ~ "40-49",
+      edad <= 59 ~ "50-59",
+      edad <= 69 ~ "60-69",
+      edad <= 79 ~ "70-79",
+      edad >= 80 ~ "80+",
+      TRUE ~ NA_character_
+    )
+  )
+```
+
+Ahora si vamos a realizar el gráfico animado; la idea es obtener un gráfico donde se vean las defunciones en la ZMVM por mes en cada uno de los grupos etarios.  
+Entonces iniciamos con **gph_anim_covid** que es el nombre del objeto que generaremos e indicamos la malla **covid_zmvm**, después usamos **group_by()** y dentro pedimos que la agrupación sea por mes de defunción con **mes= month(fecha_def)** y que tambien se agrupe por la variable de grupo etario que es **grupo_edad**.  
+Como sabemos después de un group_by() debemos usar una función de resumen, en este caso usamos **summarise** para obtner la n de los grupos que generamos (defunciones por grupo etario por mes).  
+Con **ggplot()** y **aes** indicamos que el eje x sea el mes y la Y el número de defunciones, con **geom_line** indicamos que se agrega la geometría de línea que nos permitirá conectar los puntos mes a mes, con **geom_point()** indicamos que también se utilizaran puntos con un tamaño 2.  
+Usamos **scale_x_continuous(breaks = 1:12)** para indicar que el eje X se divida por mes y que las etiquetas del eje sean **labels = c("Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic")**.  
+Agregamos una paleta de colores con **scale_color_brewer(palette = "Set1")** y con **labs()** agregamos título de gráfico, de ejes y subtitulo.  
+Con **theme_minimal** y **theme()** agregamos aspectos de estilo del tema y con **transition_reveal(mes)** indicamos que la transición del gráfico animado se realice por mes.   
+
+
+```{r}
+gph_anim_covid <-
+  covid_zmvm %>%
+  group_by(mes = month(fecha_def), grupo_edad) %>%
+  summarise(def_prom = n(), .groups = "drop") %>%
+  ggplot(aes(x = mes, y = def_prom, color = grupo_edad)) +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 2) +
+  scale_x_continuous(
+    breaks = 1:12,
+    labels = c("Ene","Feb","Mar","Abr","May","Jun","Jul",
+               "Ago","Sep","Oct","Nov","Dic")
+  ) +
+  scale_color_brewer(palette = "Set1") +
+  labs(
+    title = "Defunciones por COVID-19 por edad",
+    subtitle = "ZMVM 2021",
+    x = "Mes",
+    y = "Número de defunciones",
+    color = "Grupo de edad"
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    plot.title = element_text(size = 20, hjust = 0.5, face = "bold"),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = "bottom"
+  ) +
+  transition_reveal(mes)
+
+gph_anim_covid
+```
+
+Podemos ver que el grupo de edad con mayor número de defunciones de forma generalizada fue el de 60-69 años seguido de manera dinámica e intercambiable por los grupos de 70-79 y 50-59 años. Es posible ver que en algunos meses los grupos intercambiaban lugares entre si pero de forma general las defunciones en los grupos etarios más jóvenes se mantuvieron siempre por debajo en comparación las defunciones registradas en los grupos de adultos mayores.
